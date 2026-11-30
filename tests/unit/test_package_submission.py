@@ -149,6 +149,9 @@ def test_build_repo_archive_zip_keeps_git_and_skips_caches(tmp_path: Path) -> No
     (repo / ".venv" / "Scripts" / "python.exe").write_bytes(b"exe")
     (repo / "__pycache__").mkdir(parents=True)
     (repo / "__pycache__" / "mod.pyc").write_bytes(b"pyc")
+    (repo / "mlruns" / "0").mkdir(parents=True)
+    (repo / "mlruns" / "0" / "model.bin").write_bytes(b"weights")
+    (repo / "CONTEXT.md").write_text("internal\n", encoding="utf-8")
     (repo / "README.md").write_text("# Test\n", encoding="utf-8")
     out_zip = repo / "dist" / "repo.zip"
     out_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -160,7 +163,10 @@ def test_build_repo_archive_zip_keeps_git_and_skips_caches(tmp_path: Path) -> No
 
     assert ".git/HEAD" in names
     assert "README.md" in names
-    assert not any(".venv" in name or "__pycache__" in name or "dist/" in name for name in names)
+    assert not any(
+        any(skip in name for skip in (".venv", "__pycache__", "dist/", "mlruns/", "CONTEXT.md"))
+        for name in names
+    )
 
 
 def test_main_success_and_error_paths(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

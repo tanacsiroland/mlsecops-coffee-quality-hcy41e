@@ -45,6 +45,10 @@ DEFAULT_REPO_EXCLUDES: frozenset[str] = frozenset({
     "htmlcov",
     ".coverage",
     "coffee_quality.egg-info",
+    "mlruns",
+    "mlflow.db",
+    "artifacts",
+    "CONTEXT.md",
 })
 
 
