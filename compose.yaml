@@ -19,6 +19,7 @@ services:
       --default-artifact-root /app/mlruns/artifacts
       --host 0.0.0.0
       --port 5000
+      --allowed-hosts localhost,localhost:*,127.0.0.1,127.0.0.1:*,mlflow,mlflow:*,coffee-mlflow,coffee-mlflow:*
     ports:
       - "5000:5000"
     environment:
