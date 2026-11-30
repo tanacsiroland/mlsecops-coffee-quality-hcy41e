@@ -200,6 +200,10 @@ uv run pytest --cov=src --cov=tests --cov-report=term-missing --cov-fail-under=9
 uv run flake8
 uv run pyright src
 uv run pre-commit run --all-files
+
+# Validate deliverables and package Moodle upload ZIP in dist/
+uv run python scripts/export_processed_dataset.py
+uv run python scripts/package_moodle_submission.py
 ```
 
 ---
@@ -216,13 +220,16 @@ uv run pre-commit run --all-files
 │   └── processed/
 │       └── arabica_cleaned_specialty.csv  # Sanitized dataset deliverable
 ├── docs/
-│   └── screenshots/                 # Live execution screenshots (MLflow, API, Docker, Streamlit)
+│   ├── mlsecops_ff_summary_hcy41e_hu.pdf  # Exported Hungarian summary PDF deliverable
+│   ├── moodle_summary_hcy41e.md           # Editable Hungarian summary Markdown source
+│   └── screenshots/                       # Live execution screenshots (MLflow, API, Docker, Streamlit)
 ├── frontend/
-│   └── streamlit_app.py             # Thin Streamlit UI communicating exclusively via REST API
+│   └── streamlit_app.py                   # Thin Streamlit UI communicating exclusively via REST API
 ├── scripts/
-│   ├── export_processed_dataset.py  # Generates sanitized processed CSV deliverable
-│   ├── test_api.sh                  # Shell curl API verification script
-│   └── test_client.py               # Standalone Python verification client
+│   ├── export_processed_dataset.py        # Generates sanitized processed CSV deliverable
+│   ├── package_moodle_submission.py       # Validates deliverables and builds Moodle ZIP bundle
+│   ├── test_api.sh                        # Shell curl API verification script
+│   └── test_client.py                     # Standalone Python verification client
 ├── src/coffee_quality/
 │   ├── config.py                    # Pydantic typed Settings loaded from env/.env
 │   ├── data/                        # loader.py, cleaner.py, schema.py
