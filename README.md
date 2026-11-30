@@ -260,14 +260,30 @@ uv run pre-commit run --all-files
 
 ## 10. Runtime Evidence & Screenshots
 
-Execution screenshots of the containerized stack are stored in [`docs/screenshots/`](docs/screenshots/):
+Execution screenshots of the live containerized stack are stored in [`docs/screenshots/`](docs/screenshots/):
 
-| Component | Target Screenshot Path | Verification Focus |
+| Component | Screenshot Path | Verification Focus |
 | :--- | :--- | :--- |
-| **MLflow Dashboard** | `docs/screenshots/01_mlflow_dashboard.png` | Experiment comparison runs, metrics, and `champion` registered version |
-| **REST API & Test Execution** | `docs/screenshots/02_api_swagger_predict.png` | FastAPI Swagger `/docs` and live `/predict` / `/train` responses |
-| **Docker Containers** | `docs/screenshots/03_docker_containers.png` | Healthy `coffee-mlflow`, `coffee-api`, and `coffee-frontend` services |
-| **Streamlit & EvidentlyAI** | `docs/screenshots/04_streamlit_evidently_drift.png` | Live EvidentlyAI drift dashboard rendered inside Streamlit |
+| **MLflow Dashboard** | [`01_mlflow_dashboard.png`](docs/screenshots/01_mlflow_dashboard.png) | Experiment runs (`coffee-quality-evaluation`), logged CV/test metrics, and registered `coffee-quality-model` versions (`v1`, `v2`) |
+| **REST API & Test Execution** | [`02_api_swagger_predict.png`](docs/screenshots/02_api_swagger_predict.png) | FastAPI Swagger UI (`POST /predict` HTTP `200`), prediction JSON, OWASP headers, and `X-Request-ID` |
+| **Docker Containers** | [`03_docker_containers.png`](docs/screenshots/03_docker_containers.png) | `docker compose ps` showing `coffee-mlflow`, `coffee-api`, and `coffee-frontend` running as `healthy` |
+| **Streamlit & EvidentlyAI** | [`04_streamlit_evidently_drift.png`](docs/screenshots/04_streamlit_evidently_drift.png) | Live service status, per-feature statistical tests, and embedded EvidentlyAI drift report |
+
+### MLflow Tracking & Model Registry (`localhost:5000`)
+
+![MLflow Dashboard](docs/screenshots/01_mlflow_dashboard.png)
+
+### FastAPI REST API Inference Verification (`localhost:8000/docs`)
+
+![FastAPI Swagger Predict Response](docs/screenshots/02_api_swagger_predict.png)
+
+### Docker Compose Running Containers (`docker compose ps`)
+
+![Docker Compose Containers](docs/screenshots/03_docker_containers.png)
+
+### Streamlit & EvidentlyAI Drift Monitoring Dashboard (`localhost:8501`)
+
+![Streamlit EvidentlyAI Drift Dashboard](docs/screenshots/04_streamlit_evidently_drift.png)
 
 ---
 
