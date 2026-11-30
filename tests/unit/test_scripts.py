@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 
+from coffee_quality.api.schemas import CoffeeBatchRequest
 from scripts.test_client import (
     DEFAULT_SAMPLES,
     download_drift_html,
@@ -68,13 +69,19 @@ def test_run_health_check() -> None:
     mock_client.get.assert_called_once_with("http://localhost:8000/health", timeout=10.0)
 
 
+def test_default_samples_match_api_schema_and_drift_min() -> None:
+    """Verify default client batch satisfies API Pydantic validation and Evidently min sample count."""
+    validated = CoffeeBatchRequest.model_validate({"items": DEFAULT_SAMPLES})
+    assert len(validated.items) >= 5
+
+
 def test_run_predict_default_and_custom() -> None:
     """Verify prediction querying with default and custom samples."""
     mock_client = MagicMock(spec=httpx.Client)
     payload = {
         "predictions": [
-            {"classification_label": "Specialty", "specialty_probability": 0.95},
-            {"classification_label": "Commercial", "specialty_probability": 0.20},
+            {"label": "Specialty", "probability": 0.95},
+            {"label": "Commercial", "probability": 0.20},
         ],
         "inference_latency_ms": 12.34,
         "model_version": "v1.0.0",
@@ -105,10 +112,11 @@ def test_run_drift_check() -> None:
     """Verify drift check querying."""
     mock_client = MagicMock(spec=httpx.Client)
     payload = {
-        "dataset_drift": False,
-        "share_of_drifted_columns": 0.0,
-        "reference_row_count": 1000,
-        "current_row_count": 50,
+        "status": "success",
+        "dataset_drift_detected": False,
+        "share_of_drifted_features": 0.0,
+        "reference_sample_count": 1000,
+        "current_sample_count": 50,
     }
     mock_client.get.return_value = _make_mock_response(200, json_data=payload)
 
@@ -143,8 +151,8 @@ def test_run_retrain() -> None:
     mock_client = MagicMock(spec=httpx.Client)
     payload = {
         "run_id": "mock_run_123",
-        "is_promoted": True,
-        "metrics": {"f1_specialty": 0.92, "roc_auc": 0.94},
+        "promoted_as_champion": True,
+        "metrics": {"macro_f1": 0.72, "roc_auc": 0.84},
     }
     mock_client.post.return_value = _make_mock_response(200, json_data=payload)
 
@@ -152,7 +160,7 @@ def test_run_retrain() -> None:
     assert result == payload
     mock_client.post.assert_called_once_with(
         "http://localhost:8000/train",
-        json={"model_type": "lightgbm", "promote_as_champion": True},
+        json={"model_type": "lightgbm", "register_as_champion": True},
         timeout=120.0,
     )
 
@@ -166,7 +174,7 @@ def test_main_success_without_retrain(tmp_path: Path) -> None:
 
         client_instance.get.side_effect = [
             _make_mock_response(200, json_data={"status": "healthy"}),
-            _make_mock_response(200, json_data={"dataset_drift": False}),
+            _make_mock_response(200, json_data={"dataset_drift_detected": False}),
             _make_mock_response(200, text="<html>Report</html>"),
         ]
         client_instance.post.side_effect = [
@@ -178,22 +186,24 @@ def test_main_success_without_retrain(tmp_path: Path) -> None:
 
 
 def test_main_success_with_retrain() -> None:
-    """Verify successful execution flow with retraining flag."""
+    """Verify cold-start flow executes /train before /predict when --retrain is passed."""
     with patch("scripts.test_client.httpx.Client") as mock_client_cls:
         client_instance = MagicMock()
         mock_client_cls.return_value.__enter__.return_value = client_instance
 
         client_instance.get.side_effect = [
             _make_mock_response(200, json_data={"status": "healthy"}),
-            _make_mock_response(200, json_data={"dataset_drift": False}),
+            _make_mock_response(200, json_data={"dataset_drift_detected": False}),
         ]
         client_instance.post.side_effect = [
+            _make_mock_response(200, json_data={"run_id": "retrain_1", "promoted_as_champion": True}),
             _make_mock_response(200, json_data={"predictions": []}),
-            _make_mock_response(200, json_data={"run_id": "retrain_1"}),
         ]
 
         exit_code = main(["--retrain"])
         assert exit_code == 0
+        assert client_instance.post.call_args_list[0].args[0] == "http://localhost:8000/train"
+        assert client_instance.post.call_args_list[1].args[0] == "http://localhost:8000/predict"
 
 
 def test_main_connection_error() -> None:

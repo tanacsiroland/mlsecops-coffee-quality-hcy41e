@@ -46,6 +46,54 @@ DEFAULT_SAMPLES: list[dict[str, Any]] = [
         "Quakers": 3,
         "Grading.Date": "2021-08-10",
     },
+    {
+        "Country.of.Origin": "Colombia",
+        "Variety": "Caturra",
+        "Processing.Method": "Washed / Wet",
+        "Color": "Green",
+        "altitude_mean_meters": 1750.0,
+        "Moisture": 0.11,
+        "Category.One.Defects": 0,
+        "Category.Two.Defects": 2,
+        "Quakers": 0,
+        "Grading.Date": "2022-01-18",
+    },
+    {
+        "Country.of.Origin": "Guatemala",
+        "Variety": "Bourbon",
+        "Processing.Method": "Washed / Wet",
+        "Color": "Bluish-Green",
+        "altitude_mean_meters": 1650.0,
+        "Moisture": 0.11,
+        "Category.One.Defects": 0,
+        "Category.Two.Defects": 0,
+        "Quakers": 0,
+        "Grading.Date": "2021-11-05",
+    },
+    {
+        "Country.of.Origin": "Brazil",
+        "Variety": "Yellow Bourbon",
+        "Processing.Method": "Pulped natural / honey",
+        "Color": "Yellow-Green",
+        "altitude_mean_meters": 1100.0,
+        "Moisture": 0.12,
+        "Category.One.Defects": 2,
+        "Category.Two.Defects": 8,
+        "Quakers": 2,
+        "Grading.Date": "2021-06-22",
+    },
+    {
+        "Country.of.Origin": "Kenya",
+        "Variety": "SL28",
+        "Processing.Method": "Washed / Wet",
+        "Color": "Bluish-Green",
+        "altitude_mean_meters": 1850.0,
+        "Moisture": 0.10,
+        "Category.One.Defects": 0,
+        "Category.Two.Defects": 1,
+        "Quakers": 0,
+        "Grading.Date": "2022-03-09",
+    },
 ]
 
 
@@ -96,8 +144,8 @@ def run_predict(
                 len(predictions), data.get("inference_latency_ms", 0.0), data.get("model_version"))
 
     for idx, pred in enumerate(predictions):
-        label = pred.get("classification_label", "Unknown")
-        prob = pred.get("specialty_probability", 0.0)
+        label = pred.get("label", "Unknown")
+        prob = pred.get("probability", 0.0)
         logger.info("  Sample #%d -> %s (Specialty Probability: %.4f)", idx + 1, label, prob)
 
     return data
@@ -119,13 +167,19 @@ def run_drift_check(client: httpx.Client, base_url: str, limit: int = 50) -> dic
     response.raise_for_status()
     data: dict[str, Any] = response.json()
 
-    drift_detected = data.get("dataset_drift", False)
-    drift_share = data.get("share_of_drifted_columns", 0.0)
-    ref_rows = data.get("reference_row_count", 0)
-    curr_rows = data.get("current_row_count", 0)
+    drift_detected = data.get("dataset_drift_detected", False)
+    drift_share = data.get("share_of_drifted_features", 0.0)
+    ref_rows = data.get("reference_sample_count", 0)
+    curr_rows = data.get("current_sample_count", 0)
 
-    logger.info("Drift Evaluation: Drift Detected = %s (Drifted Share: %.1f%%, Ref Rows: %d, Live Rows: %d)",
-                drift_detected, drift_share * 100.0, ref_rows, curr_rows)
+    logger.info(
+        "Drift Evaluation: Status = %s, Drift Detected = %s (Drifted Share: %.1f%%, Ref Rows: %d, Live Rows: %d)",
+        data.get("status", "unknown"),
+        drift_detected,
+        drift_share * 100.0,
+        ref_rows,
+        curr_rows,
+    )
     return data
 
 
@@ -176,7 +230,7 @@ def run_retrain(
     url = f"{base_url.rstrip('/')}/train"
     payload = {
         "model_type": model_type,
-        "promote_as_champion": promote,
+        "register_as_champion": promote,
     }
     logger.info("Triggering model retraining (%s)...", model_type)
     response = client.post(url, json=payload, timeout=120.0)
@@ -184,9 +238,13 @@ def run_retrain(
     data: dict[str, Any] = response.json()
 
     metrics = data.get("metrics", {})
-    logger.info("Retraining finished: Run ID = %s, Promoted = %s, F1 Specialty = %.4f, ROC-AUC = %.4f",
-                data.get("run_id"), data.get("is_promoted"),
-                metrics.get("f1_specialty", 0.0), metrics.get("roc_auc", 0.0))
+    logger.info(
+        "Retraining finished: Run ID = %s, Promoted = %s, Macro-F1 = %.4f, ROC-AUC = %.4f",
+        data.get("run_id"),
+        data.get("promoted_as_champion"),
+        metrics.get("macro_f1", 0.0),
+        metrics.get("roc_auc", 0.0),
+    )
     return data
 
 
@@ -241,26 +299,26 @@ def main(argv: list[str] | None = None) -> int:
             health_data = run_health_check(client, args.base_url)
             print(json.dumps(health_data, indent=2))
 
-            # 2. Batch prediction
-            print("\n[2/4] Executing Batch Coffee Lot Inference...")
+            # 2. Retraining runs first when requested so cold-start stacks have an active champion
+            if args.retrain:
+                print(f"\n[2/4] Triggering Retraining Pipeline ({args.model_type})...")
+                train_data = run_retrain(client, args.base_url, model_type=args.model_type)
+                print(json.dumps(train_data, indent=2))
+            else:
+                print("\n[2/4] Retraining step skipped (pass --retrain to execute).")
+
+            # 3. Batch prediction
+            print("\n[3/4] Executing Batch Coffee Lot Inference...")
             predict_data = run_predict(client, args.base_url)
             print(json.dumps(predict_data, indent=2))
 
-            # 3. Drift summary & HTML report
-            print("\n[3/4] Evaluating Live Data Drift...")
+            # 4. Drift summary & HTML report
+            print("\n[4/4] Evaluating Live Data Drift...")
             drift_data = run_drift_check(client, args.base_url, limit=args.audit_limit)
             print(json.dumps(drift_data, indent=2))
 
             if args.save_html:
                 download_drift_html(client, args.base_url, output_path=args.save_html, limit=args.audit_limit)
-
-            # 4. Retraining (optional)
-            if args.retrain:
-                print(f"\n[4/4] Triggering Retraining Pipeline ({args.model_type})...")
-                train_data = run_retrain(client, args.base_url, model_type=args.model_type)
-                print(json.dumps(train_data, indent=2))
-            else:
-                print("\n[4/4] Retraining step skipped (pass --retrain to execute).")
 
             print("\n" + "=" * 70)
             print("  All API verification checks passed successfully!")

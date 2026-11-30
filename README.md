@@ -255,7 +255,6 @@ uv run pre-commit run --all-files
 - **Imbalanced Minority Class Performance**: Only ~13.7% (`180/1,310`) of CQI records fall below 80.0 SCA points (`Commercial`). While `class_weight="balanced"` improves recall, pre-roast physical features alone have bounded predictive signal (`RandomForest` holdout Commercial F1 `0.4286`), so borderline lots should still undergo sensory cupping.
 - **Network-Level Auth Boundary**: The FastAPI endpoints do not implement API-key or OAuth authentication natively; the stack assumes single-host local execution or private bridge networking (`coffee-network`) behind a TLS-terminating reverse proxy if exposed externally.
 - **Audit Log Rotation & Drift Reference Reload**: Inference logs append to `data/audit/audit.jsonl` without automatic log rotation, and `DriftDetector` reloads the cleaned baseline from `data/raw/dataset.csv` per drift evaluation call.
-- **Verification Client Schema Alignment**: A field-name mismatch exists in [`scripts/test_client.py`](scripts/test_client.py) (`promote_as_champion` vs. `register_as_champion` and response display keys) queued for fix during live Docker Compose verification.
 
 ---
 
