@@ -1,33 +1,41 @@
-# MLSecOps Féléves Feladat - Rövid Összefoglaló
+# MLSecOps féléves feladat összefoglaló
 
-- **Név:** Tanácsi Roland
-- **Neptun-kód:** `HCY41E`
-- **Tárgy:** MLSecOps (`NKXML1HMLF`)
-- **Dátum:** 2026.12.06
-- **GitHub repository (nyílvános):** [https://github.com/tanacsiroland/mlsecops-coffee-quality-hcy41e](https://github.com/tanacsiroland/mlsecops-coffee-quality-hcy41e)
+- Név: Tanácsi Roland
+- Neptun-kód: `HCY41E`
+- Tárgy: MLSecOps (`NKXML1HMLF`)
+- Dátum: 2026.12.06.
+- GitHub repository (nyilvános): [https://github.com/tanacsiroland/mlsecops-coffee-quality-hcy41e](https://github.com/tanacsiroland/mlsecops-coffee-quality-hcy41e)
 
 ## 1. Screenshotok helye a Git repositoryban
 
-A futtatást igazoló képernyőképek a **`docs/screenshots/`** könyvtárban találhatók:
+A futtatást igazoló képernyőképek a `docs/screenshots/` mappában vannak:
 
-- `docs/screenshots/01_mlflow_dashboard.png` — MLflow tracking futások (`coffee-quality-evaluation`) és Model Registry verziók (`coffee-quality-model` v1/v2).
-- `docs/screenshots/02_api_swagger_predict.png` — FastAPI Swagger UI (`POST /predict` `200 OK` válasz, OWASP biztonsági fejlécek, `X-Request-ID`).
-- `docs/screenshots/03_docker_containers.png` — `docker compose ps` kimenet a futó és `healthy` állapotú konténerekkel (`coffee-mlflow`, `coffee-api`, `coffee-frontend`).
-- `docs/screenshots/04_streamlit_evidently_drift.png` — Streamlit webes felület az élő `API: Operational` állapottal és a beágyazott EvidentlyAI adatdrift-riporttal.
+- `docs/screenshots/01_mlflow_dashboard.png`: MLflow futások (`coffee-quality-evaluation`) és regisztrált `coffee-quality-model` v1/v2 modellek.
+- `docs/screenshots/02_api_swagger_predict.png`: FastAPI Swagger UI `POST /predict` 200-as válasz, OWASP fejlécekkel és `X-Request-ID`-vel.
+- `docs/screenshots/03_docker_containers.png`: `docker compose ps` kimenet a három futó, `healthy` konténerrel (`coffee-mlflow`, `coffee-api`, `coffee-frontend`).
+- `docs/screenshots/04_streamlit_evidently_drift.png`: Streamlit felület `API: Operational` állapottal és az alatta megjelenő EvidentlyAI drift-riporttal.
 
-## 2. Megvalósítás és minőségkapuk összefoglalása
+## 2. Rendszer és automatikus ellenőrzések
 
-- **ML feladat és adatelőkészítés:** CQI Arabica kávé tételek bináris osztályozása (`Is_Specialty`: `1` ha a pontszám `>= 80.0`, egyébként `0`) kizárólag kóstolás előtti fizikai és termesztési jellemzőkből (`10` feature). A nyers adat DVC-vel verziózott (`data/raw/dataset.csv.dvc`), az előfeldolgozott tiszta halmaz (`1263` sor) a csomag mellékelt CSV fájlja.
-- **Architektúra és üzemeltetés:** Egyetlen `docker compose up --build` paranccsal induló 3 konténeres stack (`MLflow :5000`, `FastAPI :8000`, `Streamlit :8501`), nem-root (`UID 10001`) futtatási környezettel, JSONL audit naplózással (`data/audit/audit.jsonl`) és SHA-256/HMAC modell-integritási ellenőrzéssel.
-- **Automatizált ellenőrzések:** Git pre-commit hookok és 3 lépcsős GitHub Actions CI (`pytest` **99.27%** kódlefedettség, `flake8` 0 hiba `max-line-length=120` mellett, `pyright src` szelíd strict módban 0 hiba, `gitleaks` titokkeresés, Docker healthcheck).
+A modell a CQI Arabica adathalmazon bináris osztályozást végez (`Is_Specialty`: 1 ha a pontszám >= 80.0, különben 0) tíz kóstolás előtti fizikai és termesztési jellemző alapján. Az érzékszervi részpontszámokat az adatszivárgás elkerülésére eltávolítottam. A nyers adat DVC-vel verziózott (`data/raw/dataset.csv.dvc`), a megtisztított 1263 soros CSV pedig mellékelve van a feltöltött csomagban.
 
-## 3. Eltérések, hibaelhárítások és vállalt technikai adósság
+A rendszer egy `docker compose up --build` paranccsal indul három konténerben (`MLflow :5000`, `FastAPI :8000`, `Streamlit :8501`). A runtime konténer nem-root felhasználóval (`UID 10001`) fut, a kéréseket JSONL audit napló rögzíti (`data/audit/audit.jsonl`), a modellfájloknál pedig SHA-256 / HMAC ellenőrzés fut deserializáció előtt.
 
-- **Apache Airflow elhagyása:** A lokális fejlesztői munkaállomás memória-korlátai és a Compose stack megbízhatósága érdekében az opcionális Airflow szolgáltatás kimaradt; az automatizált újratanítás a konkurencia-védett (`HTTP 409` zárolású) `POST /train` API végponton és a Streamlit felületen érhető el.
-- **Elhárított technikai problémák:**
-  - *MLflow DNS-rebinding tiltás Compose hálózaton:* A belső `http://mlflow:5000` kéréseket az MLflow szerver kezdetben `403 Invalid Host header` hibával elutasította. A biztonsági middleware kikapcsolása helyett explicit `--allowed-hosts` fehérlistával (`localhost`, `127.0.0.1`, `mlflow`, `coffee-mlflow`) került javításra a `compose.yaml`-ban.
-  - *CI és konténer-kompatibilitás:* A Windows-os `requirements.txt` UTF-16 BOM kódolása UTF-8-ra lett cserélve, a `pywin32` csomag `sys_platform == 'win32'` környezeti feltételt kapott, a LightGBM futásidejű függősége (`libgomp1`) bekerült a `Dockerfile`-ba, az EvidentlyAI pedig pandas 3.x kompatibilitási shim-et kapott.
-- **Vállalt technikai adósság és korlátok:**
-  - *Osztályegyensúlyhiány (~6:1):* A kevésbé reprezentált `Commercial` osztály (`14.2%`) előrejelzési F1-értéke (`~0.43`) a fizikai adatok információs korlátai miatt mérsékelt; határeseteknél érzékszervi ellenőrzés javasolt.
-  - *API hitelesítés és log rotáció:* A FastAPI végpontok belső hálózatra vagy külső TLS/auth proxy mögé tervezettek (nincs beépített API-kulcs/OAuth), a `data/audit/audit.jsonl` pedig nem rotálódik automatikusan.
-- **MI-használat:** A fejlesztés során MI "pair-programming" eszköz támogatásával történt a modulvázak és egységtesztek kialakítása, a CI/Docker hibák diagnosztizálása, valamint a dokumentáció rendszerezése; minden tervezési döntés, adat-szivárgás elleni kontroll, futtatási ellenőrzés és Git commit saját felülvizsgálattal valósult meg.
+A repóban pre-commit hookok és háromlépcsős GitHub Actions CI fut: a `pytest` tesztkészlet 99.30%-os lefedettséggel zöld, a `flake8` (`max-line-length=120`) és a `pyright src` (szelíd strict mód) 0 hibát ad, lefut a `gitleaks` titokkeresés, és a Docker build plusz `/health` ellenőrzés is automatizált.
+
+## 3. Eltérések, javított hibák és korlátok
+
+Az opcionális Apache Airflow szolgáltatást kihagytam a `compose.yaml`-ból, mert a több extra konténer nagy memóriaigénye rontotta volna a helyi futtatás stabilitását. Az újratanítás a konkurens kéréseket `HTTP 409`-cel kizáró `POST /train` végponton és a Streamlit felületen indítható.
+
+Két környezeti hibát kellett megoldanom a fejlesztés alatt:
+
+- MLflow DNS-rebinding tiltás Compose hálózaton: a belső `http://mlflow:5000` kéréseket a szerver `403 Invalid Host header` hibával elutasította. A `compose.yaml`-ban felvettem egy `--allowed-hosts` fehérlistát (`localhost`, `127.0.0.1`, `mlflow`, `coffee-mlflow`), így a védelem aktív maradt.
+- CI és konténer-kompatibilitás: a Windowsról mentett `requirements.txt` UTF-16 BOM kódolását UTF-8-ra konvertáltam, a `pywin32` kapott egy `sys_platform == 'win32'` feltételt, a `Dockerfile`-ba bekerült a LightGBM-hez kellő `libgomp1` csomag, az EvidentlyAI pedig kapott egy pandas 3.x kompatibilitási javítást.
+
+Ismert korlátok:
+
+- Az adathalmaz nagyjából 6:1 arányban kiegyensúlyozatlan (`Commercial` arány 14.2%), ezért a kisebbségi osztály F1-értéke csak ~0.43 körül alakul a pörkölés előtti adatokból.
+- A FastAPI végpontokon nincs API-kulcsos vagy OAuth hitelesítés; helyi használatra vagy reverse proxy mögötti belső hálózatra készültek.
+- A `data/audit/audit.jsonl` naplóhoz nincs beépített log-rotáció.
+
+A fejlesztés során használtam MI kódolási asszisztens támogatást a modulvázak, a tesztek, a CI/Docker hibakeresés és a dokumentáció írása közben; a rendszer felépítését, az adatszivárgás kizárását és a futtatási ellenőrzéseket végig én irányítottam és commitoltam.

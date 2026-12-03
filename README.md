@@ -1,17 +1,12 @@
-# Arabica Coffee Quality Classification Platform (MLSecOps)
+# Arabica coffee quality classification (MLSecOps)
 
-End-to-end, reproducible MLSecOps system for supervised binary classification of Arabica coffee specialty grade (`Is_Specialty`), developed for the MLSecOps course (`NKXML1HMLF`).
+This repository contains my MLSecOps course assignment (`NKXML1HMLF`, Roland Tanácsi / `HCY41E`). It trains and serves a binary classifier on the CQI Arabica Coffee Quality dataset (`Is_Specialty = 1` when SCA score >= 80.0, `0` below 80.0) using physical and harvest attributes known before cupping.
 
-- **Author**: Roland Tanácsi (`HCY41E`)
-- **Dataset**: CQI Arabica Coffee Quality Database (curated raw records, pre-cupping attributes only)
-- **ML Task**: Binary classification (`1` = Specialty Grade with SCA score >= 80.0; `0` = Commercial Grade < 80.0)
-- **Core Stack**: Python 3.11, Scikit-learn, LightGBM, MLflow, FastAPI, Pydantic, EvidentlyAI, Streamlit, DVC, Docker Compose, GitHub Actions
+The project runs on Python 3.11 with Scikit-learn, LightGBM, MLflow, FastAPI, Pydantic, EvidentlyAI, Streamlit, DVC, Docker Compose, and GitHub Actions.
 
----
+## 1. System architecture
 
-## 1. System Architecture
-
-The system separates domain/ML logic (`src/coffee_quality/`) from web serving (`api/`), experiment tracking (`mlflow`), monitoring (`monitoring/`), and visualization (`frontend/`). In containerized deployments, all three services communicate over an isolated Docker bridge network (`coffee-network`).
+Domain and ML code live under `src/coffee_quality/`, separate from the FastAPI routes, drift monitoring module, and the thin Streamlit UI in `frontend/`. Under Docker Compose, the three containers (`coffee-mlflow`, `coffee-api`, and `coffee-frontend`) communicate over the `coffee-network` bridge network.
 
 ```mermaid
 flowchart LR
@@ -26,94 +21,76 @@ flowchart LR
     Drift --> API
 ```
 
-### Runtime Services
+## 2. Dataset and leakage checks
 
-| Service | Container Name | Port | Purpose |
-| :--- | :--- | :--- | :--- |
-| **MLflow Server** | `coffee-mlflow` | `5000` | Experiment tracking UI, metric history, and Model Registry (`champion` alias) |
-| **FastAPI Service** | `coffee-api` | `8000` | Validated REST inference (`/predict`), retraining (`/train`), drift endpoints, and Swagger UI (`/docs`) |
-| **Streamlit UI** | `coffee-frontend` | `8501` | Interactive single-lot grading, batch CSV scoring, drift visualization, and retraining controls |
+Raw data in [`data/raw/dataset.csv`](data/raw/dataset.csv) contains 1,310 rows across 11 columns (1,130 Specialty, 180 Commercial) and is tracked with DVC via [`data/raw/dataset.csv.dvc`](data/raw/dataset.csv.dvc) (MD5 `acd279cb71a4808083434b0c01c84c1c`). Running [`scripts/export_processed_dataset.py`](scripts/export_processed_dataset.py) applies the cleaning rules and exports [`data/processed/arabica_cleaned_specialty.csv`](data/processed/arabica_cleaned_specialty.csv) with 1,263 deduplicated rows (1,084 Specialty or 85.8%, and 179 Commercial or 14.2%).
 
----
+### Predictive features (pre-cupping)
 
-## 2. Dataset & Anti-Leakage Design
-
-- **Source & Versioning**: Raw dataset [`data/raw/dataset.csv`](data/raw/dataset.csv) (`1,310` rows x `11` columns: `1,130` Specialty / `180` Commercial) is decoupled from Git large-file history and tracked via [`data/raw/dataset.csv.dvc`](data/raw/dataset.csv.dvc) (MD5: `acd279cb71a4808083434b0c01c84c1c`).
-- **Preprocessed Deliverable**: Running [`scripts/export_processed_dataset.py`](scripts/export_processed_dataset.py) executes the production cleaning pipeline and exports [`data/processed/arabica_cleaned_specialty.csv`](data/processed/arabica_cleaned_specialty.csv) (`1,263` deduplicated records: `1,084` Specialty `85.8%`, `179` Commercial `14.2%`).
-
-### Predictive Feature Schema (10 Pre-Cupping Attributes)
-
-| Feature | Type | Domain Rules / Sanitization |
+| Feature | Type | Cleaning and encoding |
 | :--- | :--- | :--- |
-| `Country.of.Origin` | Categorical | Missing stripped/imputed to `"Unknown"`, one-hot encoded (`handle_unknown="ignore"`) |
-| `Variety` | Categorical | Missing imputed to `"Unknown"`, one-hot encoded |
-| `Processing.Method` | Categorical | Missing imputed to `"Unknown"`, one-hot encoded |
-| `Color` | Categorical | Missing imputed to `"Unknown"`, one-hot encoded |
-| `altitude_mean_meters` | Float | Physical elevation bounded to `[0.0, 4000.0]`; median-imputed (`~1310.6 m`), `RobustScaler` |
-| `Moisture` | Float | Green bean moisture ratio bounded to `[0.0, 1.0]`; median-imputed, `RobustScaler` |
-| `Category.One.Defects` | Integer | Primary defects `>= 0`; imputed with `0`, `RobustScaler` |
-| `Category.Two.Defects` | Integer | Secondary defects `>= 0`; imputed with `0`, `RobustScaler` |
-| `Quakers` | Integer | Unripe bean count `>= 0`; imputed with `0`, `RobustScaler` |
-| `Grading.Date` | ISO Date | Normalized to `YYYY-MM-DD`; decomposed into `grading_year` and `grading_month` |
+| `Country.of.Origin` | Categorical | Missing values filled with `"Unknown"`, one-hot encoded (`handle_unknown="ignore"`) |
+| `Variety` | Categorical | Filled with `"Unknown"`, one-hot encoded |
+| `Processing.Method` | Categorical | Filled with `"Unknown"`, one-hot encoded |
+| `Color` | Categorical | Filled with `"Unknown"`, one-hot encoded |
+| `altitude_mean_meters` | Float | Filtered to `[0.0, 4000.0]`; median-imputed (`~1310.6 m`), `RobustScaler` |
+| `Moisture` | Float | Bounded to `[0.0, 1.0]`; median-imputed, `RobustScaler` |
+| `Category.One.Defects` | Integer | Values `>= 0`; missing filled with `0`, `RobustScaler` |
+| `Category.Two.Defects` | Integer | Values `>= 0`; missing filled with `0`, `RobustScaler` |
+| `Quakers` | Integer | Values `>= 0`; missing filled with `0`, `RobustScaler` |
+| `Grading.Date` | ISO Date | Normalized to `YYYY-MM-DD`; split into `grading_year` and `grading_month` |
 
-### Leakage Prevention
-Post-roast cupping sub-scores (`Aroma`, `Flavor`, `Aftertaste`, `Acidity`, `Body`, `Balance`, `Uniformity`, `Clean.Cup`, `Sweetness`, `Cupper.Points`, `Total.Cup.Points`) are excluded upstream so the model predicts quality purely from physical and cultivation properties known before tasting. Pydantic models enforce `extra="forbid"` (`CoffeeFeatures`, `CoffeePredictionInput`) to reject unexpected or leaky fields at runtime.
+### Leakage prevention
 
----
+Cupping sub-scores (`Aroma`, `Flavor`, `Aftertaste`, `Acidity`, `Body`, `Balance`, `Uniformity`, `Clean.Cup`, `Sweetness`, `Cupper.Points`, `Total.Cup.Points`) are excluded upstream so predictions rely only on physical and cultivation data collected prior to cupping. Both `CoffeeFeatures` and `CoffeePredictionInput` configure Pydantic with `extra="forbid"`, causing requests with extra or leaky fields to fail with HTTP `422`.
 
-## 3. Model Training & Evaluation
+## 3. Model training and evaluation
 
-Training pipelines (`src/coffee_quality/models/trainer.py`) use a deterministic `random_state=42`, 80/20 stratified holdout split, and 5-fold stratified cross-validation to handle the ~6:1 class imbalance without synthetic oversampling leakage. Every run logs parameters, CV means/standard deviations, holdout metrics, confusion matrix JSON diagnostics, and cloudpickle-serialized pipelines to MLflow under experiment `coffee-quality-evaluation`.
+Training in `src/coffee_quality/models/trainer.py` fixes `random_state=42` and evaluates models with an 80/20 stratified holdout split plus 5-fold stratified cross-validation to handle the ~6:1 class imbalance without synthetic oversampling. Every run logs parameters, CV means and standard deviations, holdout metrics, confusion matrix JSON diagnostic files, and cloudpickle-serialized pipelines to MLflow under experiment `coffee-quality-evaluation`.
 
-### Recorded Benchmark Results (`mlflow.db`)
+### Recorded benchmark results (`mlflow.db`)
 
 | Model (`class_weight="balanced"`) | CV ROC-AUC | CV Macro-F1 | Holdout ROC-AUC | Holdout Macro-F1 | Holdout Accuracy | Commercial Recall |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `LogisticRegression` (Baseline) | `0.7571 +/- 0.0478` | `0.5881 +/- 0.0295` | `0.7780` | `0.6053` | `0.7194` | `0.6389` |
 | `RandomForestClassifier` (`n_estimators=100`) | `0.7911 +/- 0.0289` | `0.6644 +/- 0.0459` | `0.8241` | `0.6684` | `0.8419` | `0.4167` |
 
-Support for `lightgbm` (`LGBMClassifier`) is also implemented and selectable via `POST /train` (`model_type="lightgbm"`). Upon completion with `register_as_champion=True`, the candidate is registered as `coffee-quality-model`, assigned alias `champion`, and hot-reloaded into FastAPI memory with zero downtime.
+`lightgbm` (`LGBMClassifier`) is also available through `POST /train` (`model_type="lightgbm"`). When `register_as_champion=True`, the pipeline registers the candidate under `coffee-quality-model`, moves the `champion` alias to it, and swaps the active model in FastAPI memory without restarting the service.
 
----
+## 4. Security controls
 
-## 4. Security & MLSecOps Controls
-
-| Threat / Risk | Implemented Control | Implementation & Evidence |
+| Risk | Control | Code and test coverage |
 | :--- | :--- | :--- |
-| **Untrusted Model Deserialization (Pickle RCE)** | Mandatory cryptographic SHA-256 (and optional HMAC-SHA256) manifest check using constant-time `hmac.compare_digest` before `cloudpickle.load` | `src/coffee_quality/security/integrity.py`, `tests/security/test_integrity.py` |
-| **Feature Injection & Data Leakage** | Strict Pydantic schema validation (`extra="forbid"`, physical range constraints, ISO date parsing) rejecting invalid batches with HTTP `422` | `src/coffee_quality/data/schema.py`, `src/coffee_quality/api/schemas.py`, `tests/api/test_predict.py` |
-| **Secret Exposure in Code or Audit Logs** | Pre-commit & CI `gitleaks` scanning; recursive `redact_sensitive_data()` masking credential keys before JSONL write; `.env` ignored in Git | `.pre-commit-config.yaml`, `.github/workflows/ci.yaml`, `src/coffee_quality/api/audit.py` |
-| **Container Privilege Escalation** | Multi-stage `Dockerfile` isolating build tools from runtime; execution as unprivileged `appuser` (`UID/GID 10001`, `/sbin/nologin`); `.dockerignore` hygiene | `Dockerfile`, `.dockerignore` |
-| **Resource Exhaustion / Retraining Races** | Batch cap (`max_length=500`), configurable `max_request_payload_bytes` (`1 MB`), and non-blocking `threading.Lock` returning HTTP `409` on concurrent `/train` | `src/coffee_quality/api/routes/train.py`, `tests/api/test_train.py` |
-| **Information Leakage & Browser Hardening** | Global exception handler scrubbing stack traces from HTTP `500` responses; OWASP security headers (`nosniff`, `DENY`, `HSTS`) | `src/coffee_quality/api/app.py`, `tests/integration/test_api_integration.py` |
+| Untrusted model deserialization | Checks SHA-256 (and optional HMAC-SHA256) in the manifest with `hmac.compare_digest` before calling `cloudpickle.load` | `src/coffee_quality/security/integrity.py`, `tests/security/test_integrity.py` |
+| Feature injection and data leakage | Pydantic models enforce `extra="forbid"`, numeric range bounds, and date parsing; invalid batches fail with HTTP `422` | `src/coffee_quality/data/schema.py`, `src/coffee_quality/api/schemas.py`, `tests/api/test_predict.py` |
+| Secrets in code or audit logs | `gitleaks` runs in pre-commit and CI; `redact_sensitive_data()` masks credential keys before writing JSONL logs; `.env` is ignored in Git | `.pre-commit-config.yaml`, `.github/workflows/ci.yaml`, `src/coffee_quality/api/audit.py` |
+| Container privilege escalation | Multi-stage `Dockerfile` excludes build tools from the final image and runs as non-root `appuser` (`UID/GID 10001`, `/sbin/nologin`) | `Dockerfile`, `.dockerignore` |
+| Resource exhaustion and concurrent `/train` calls | Batches are capped at 500 items, payload size defaults to 1 MB (`max_request_payload_bytes`), and a non-blocking `threading.Lock` returns HTTP `409` on overlapping training runs | `src/coffee_quality/api/routes/train.py`, `tests/api/test_train.py` |
+| Error detail leakage and response headers | Global handler returns a generic HTTP `500` message while logging tracebacks server-side; middleware attaches `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, and HSTS headers | `src/coffee_quality/api/app.py`, `tests/integration/test_api_integration.py` |
 
----
+## 5. Running the project
 
-## 5. Quickstart & Reproducibility
+Prerequisites: Python `3.11+` and [`uv`](https://docs.astral.sh/uv/) for local runs, or Docker Engine and Docker Compose v2 for containers.
 
-### Prerequisites
-- Python `3.11+` and [`uv`](https://docs.astral.sh/uv/) (for local runs)
-- Docker Engine and Docker Compose v2 (for containerized stack)
-
-### Option A: Single-Command Docker Compose Stack (Recommended)
+### Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-Once healthchecks report green:
-- **Streamlit Dashboard**: `http://localhost:8501`
-- **FastAPI Swagger Docs**: `http://localhost:8000/docs`
-- **FastAPI Health**: `http://localhost:8000/health`
-- **MLflow Tracking UI**: `http://localhost:5000`
+Once healthchecks turn green, open:
+- Streamlit dashboard: `http://localhost:8501`
+- FastAPI Swagger UI: `http://localhost:8000/docs`
+- FastAPI health endpoint: `http://localhost:8000/health`
+- MLflow tracking UI: `http://localhost:5000`
 
-Stop and clean containers:
+Stop and remove the containers:
 
 ```bash
 docker compose down
 ```
 
-### Option B: Local Development Setup
+### Local setup
 
 ```powershell
 # 1. Create virtual environment and install pinned dependencies
@@ -136,20 +113,18 @@ uv run uvicorn coffee_quality.api.app:app --host 0.0.0.0 --port 8000
 uv run streamlit run frontend/streamlit_app.py --server.port 8501
 ```
 
----
+## 6. REST API reference
 
-## 6. REST API Reference
-
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Behavior |
 | :--- | :--- | :--- |
-| `GET` | `/` | Service discovery metadata (`service`, `version`, `docs_url`, `health_url`) |
-| `GET` | `/health` | Readiness probe reporting `model_loaded`, `model_alias`, `app_env`, and timestamp |
-| `POST` | `/predict` | Scores 1 to 500 Arabica coffee samples, attaches `X-Request-ID`, logs to `audit.jsonl` |
-| `POST` | `/train` | Runs full training & CV pipeline, updates `champion` alias, hot-reloads active model |
-| `GET` | `/monitoring/drift` | Computes EvidentlyAI `DataDriftPreset` metrics from live audit logs vs. baseline |
-| `GET` | `/monitoring/drift/html` | Returns standalone interactive EvidentlyAI HTML drift report |
+| `GET` | `/` | Returns service metadata (`service`, `version`, `docs_url`, `health_url`) |
+| `GET` | `/health` | Readiness probe reporting `model_loaded`, `model_alias`, `app_env`, and UTC timestamp |
+| `POST` | `/predict` | Scores 1 to 500 coffee samples, sets `X-Request-ID`, and appends inputs and outputs to `audit.jsonl` |
+| `POST` | `/train` | Runs training and CV, promotes `champion`, and updates the in-memory model |
+| `GET` | `/monitoring/drift` | Evaluates EvidentlyAI `DataDriftPreset` metrics on recent `audit.jsonl` records against the baseline |
+| `GET` | `/monitoring/drift/html` | Returns the standalone HTML EvidentlyAI drift report |
 
-### Example Requests
+### Example requests
 
 ```bash
 # Check service health
@@ -181,19 +156,17 @@ curl -s -X POST http://localhost:8000/predict \
   }'
 ```
 
-Standalone verification clients are provided in [`scripts/test_api.sh`](scripts/test_api.sh) and [`scripts/test_client.py`](scripts/test_client.py).
+[`scripts/test_api.sh`](scripts/test_api.sh) and [`scripts/test_client.py`](scripts/test_client.py) provide scripted verification against all endpoints.
 
----
+## 7. Tests, quality checks, and CI
 
-## 7. Quality Gates & CI/CD
+Every change runs against [`.pre-commit-config.yaml`](.pre-commit-config.yaml) locally and [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) on push or pull request. The CI workflow splits into three jobs:
 
-Every change is gated locally via [`.pre-commit-config.yaml`](.pre-commit-config.yaml) and remotely on push/PR via [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml):
+- `Code Quality & Security Gate`: pre-commit file checks, `gitleaks/gitleaks-action@v2`, `flake8` (line length 120, <= 1% error cap), and `pyright src` (strict mode with unknown-type relaxations configured in `pyproject.toml`, 0 errors).
+- `Test Suite & 95% Coverage Gate`: runs `pytest --cov=src --cov=tests --cov-fail-under=95`.
+- `Docker Container Build & Validation`: checks `docker compose config`, builds the image with Buildx, starts a container, and polls `/health` for HTTP `200`.
 
-1. **Code Quality & Security Gate**: `pre-commit` hygiene hooks, `gitleaks/gitleaks-action@v2`, `flake8` (max-line-length `120`, <= 1% error gate), and `pyright src` (gentle strict mode, 0 errors).
-2. **Test Suite & 95% Coverage Gate**: `pytest --cov=src --cov=tests --cov-fail-under=95` (enforces >= 95% coverage across both source and test modules).
-3. **Docker Container Build & Validation**: Validates `compose.yaml`, builds multi-stage image with Buildx, boots container, and actively polls `/health`.
-
-### Local Verification Commands
+### Local verification commands
 
 ```powershell
 uv run pytest --cov=src --cov=tests --cov-report=term-missing --cov-fail-under=95
@@ -206,17 +179,15 @@ uv run python scripts/export_processed_dataset.py
 uv run python scripts/package_moodle_submission.py
 ```
 
----
-
-## 8. Repository Structure
+## 8. Repository structure
 
 ```text
 .
-├── .github/workflows/ci.yaml        # 3-job automated CI pipeline
+├── .github/workflows/ci.yaml              # 3-job automated CI pipeline
 ├── data/
 │   ├── raw/
-│   │   ├── dataset.csv              # Raw CQI Arabica dataset (DVC-tracked)
-│   │   └── dataset.csv.dvc          # DVC MD5 pointer
+│   │   ├── dataset.csv                    # Raw CQI Arabica dataset (DVC-tracked)
+│   │   └── dataset.csv.dvc                # DVC MD5 pointer
 │   └── processed/
 │       └── arabica_cleaned_specialty.csv  # Sanitized dataset deliverable
 ├── docs/
@@ -231,18 +202,18 @@ uv run python scripts/package_moodle_submission.py
 │   ├── test_api.sh                        # Shell curl API verification script
 │   └── test_client.py                     # Standalone Python verification client
 ├── src/coffee_quality/
-│   ├── config.py                    # Pydantic typed Settings loaded from env/.env
-│   ├── data/                        # loader.py, cleaner.py, schema.py
-│   ├── features/                    # preprocessor.py (ColumnTransformer + DateFeatureExtractor)
-│   ├── models/                      # baseline.py, evaluator.py, registry.py, trainer.py
-│   ├── security/                    # integrity.py (SHA-256 / HMAC signing & safe_load_model)
-│   ├── api/                         # app.py, schemas.py, dependencies.py, audit.py, routes/
-│   └── monitoring/                  # drift.py (EvidentlyAI DataDriftPreset & pandas 3.x shim)
+│   ├── config.py                          # Pydantic typed Settings loaded from env/.env
+│   ├── data/                              # loader.py, cleaner.py, schema.py
+│   ├── features/                          # preprocessor.py (ColumnTransformer + DateFeatureExtractor)
+│   ├── models/                            # baseline.py, evaluator.py, registry.py, trainer.py
+│   ├── security/                          # integrity.py (SHA-256 / HMAC signing & safe_load_model)
+│   ├── api/                               # app.py, schemas.py, dependencies.py, audit.py, routes/
+│   └── monitoring/                        # drift.py (EvidentlyAI DataDriftPreset & pandas 3.x shim)
 ├── tests/
-│   ├── unit/                        # Unit tests covering modules, scripts, and frontend helpers
-│   ├── api/                         # FastAPI TestClient route tests
-│   ├── security/                    # Artifact integrity & tampering tests
-│   └── integration/                 # End-to-end API lifecycle & OWASP header tests
+│   ├── unit/                              # Unit tests covering modules, scripts, and frontend helpers
+│   ├── api/                               # FastAPI TestClient route tests
+│   ├── security/                          # Artifact integrity & tampering tests
+│   └── integration/                       # End-to-end API lifecycle & OWASP header tests
 ├── .dockerignore
 ├── .env.example
 ├── .flake8
@@ -254,46 +225,33 @@ uv run python scripts/package_moodle_submission.py
 └── requirements.txt
 ```
 
----
+## 9. Limitations and design notes
 
-## 9. Design Trade-offs, Technical Debt & Limitations
+- Airflow is not included in `compose.yaml`. Running Airflow adds several containers and high memory usage on a single development machine; `POST /train` (protected by a concurrency lock) and the Streamlit UI trigger retraining runs instead.
+- Roughly 13.7% of raw rows (`180/1,310`) score under 80.0 SCA points (`Commercial`). Even with `class_weight="balanced"`, pre-roast attributes alone carry moderate signal (`RandomForest` holdout Commercial F1 is `0.4286`), so borderline lots still require sensory cupping.
+- FastAPI endpoints have no built-in API key or OAuth check. They assume local execution, internal `coffee-network` traffic, or a TLS reverse proxy handling authentication in front.
+- Inference events append to `data/audit/audit.jsonl` without log rotation, and `DriftDetector` reloads the cleaned baseline CSV from `data/raw/dataset.csv` on every drift check.
 
-- **Apache Airflow Omission (+5% optional extra)**: Airflow was deliberately excluded from `compose.yaml` to avoid multi-gigabyte memory overhead and scheduler instability on a single development workstation, prioritizing container startup reliability, Gentle Strict Pyright (`+5%`), and feature-branch Git history (`+4%`). Retraining automation remains accessible via `POST /train` with concurrency locking.
-- **Imbalanced Minority Class Performance**: Only ~13.7% (`180/1,310`) of CQI records fall below 80.0 SCA points (`Commercial`). While `class_weight="balanced"` improves recall, pre-roast physical features alone have bounded predictive signal (`RandomForest` holdout Commercial F1 `0.4286`), so borderline lots should still undergo sensory cupping.
-- **Network-Level Auth Boundary**: The FastAPI endpoints do not implement API-key or OAuth authentication natively; the stack assumes single-host local execution or private bridge networking (`coffee-network`) behind a TLS-terminating reverse proxy if exposed externally.
-- **Audit Log Rotation & Drift Reference Reload**: Inference logs append to `data/audit/audit.jsonl` without automatic log rotation, and `DriftDetector` reloads the cleaned baseline from `data/raw/dataset.csv` per drift evaluation call.
+## 10. Runtime screenshots
 
----
+Screenshots from the containerized stack are saved in [`docs/screenshots/`](docs/screenshots/).
 
-## 10. Runtime Evidence & Screenshots
-
-Execution screenshots of the live containerized stack are stored in [`docs/screenshots/`](docs/screenshots/):
-
-| Component | Screenshot Path | Verification Focus |
-| :--- | :--- | :--- |
-| **MLflow Dashboard** | [`01_mlflow_dashboard.png`](docs/screenshots/01_mlflow_dashboard.png) | Experiment runs (`coffee-quality-evaluation`), logged CV/test metrics, and registered `coffee-quality-model` versions (`v1`, `v2`) |
-| **REST API & Test Execution** | [`02_api_swagger_predict.png`](docs/screenshots/02_api_swagger_predict.png) | FastAPI Swagger UI (`POST /predict` HTTP `200`), prediction JSON, OWASP headers, and `X-Request-ID` |
-| **Docker Containers** | [`03_docker_containers.png`](docs/screenshots/03_docker_containers.png) | `docker compose ps` showing `coffee-mlflow`, `coffee-api`, and `coffee-frontend` running as `healthy` |
-| **Streamlit & EvidentlyAI** | [`04_streamlit_evidently_drift.png`](docs/screenshots/04_streamlit_evidently_drift.png) | Live service status, per-feature statistical tests, and embedded EvidentlyAI drift report |
-
-### MLflow Tracking & Model Registry (`localhost:5000`)
+### MLflow tracking and model registry (`localhost:5000`)
 
 ![MLflow Dashboard](docs/screenshots/01_mlflow_dashboard.png)
 
-### FastAPI REST API Inference Verification (`localhost:8000/docs`)
+### FastAPI inference verification (`localhost:8000/docs`)
 
 ![FastAPI Swagger Predict Response](docs/screenshots/02_api_swagger_predict.png)
 
-### Docker Compose Running Containers (`docker compose ps`)
+### Docker Compose containers (`docker compose ps`)
 
 ![Docker Compose Containers](docs/screenshots/03_docker_containers.png)
 
-### Streamlit & EvidentlyAI Drift Monitoring Dashboard (`localhost:8501`)
+### Streamlit and EvidentlyAI drift dashboard (`localhost:8501`)
 
 ![Streamlit EvidentlyAI Drift Dashboard](docs/screenshots/04_streamlit_evidently_drift.png)
 
----
+## 11. AI assistance
 
-## 11. AI-Assisted Development Note
-
-Per course guidelines, AI pair-programming assistance was used during development to scaffold boilerplate modules, draft repetitive unit tests, diagnose CI/Docker build edge cases (such as encoding, Windows/Linux dependency markers, and pandas compatibility), and review documentation structure. All system architecture choices, anti-leakage rules, security gates, local/container verification, and Git commits were reviewed and directed by the author.
+I used an AI coding assistant during development as a pair-programming tool for scaffolding boilerplate modules, drafting unit tests, debugging CI and Docker setup quirks, and editing documentation. I handled the architecture, data-leakage boundaries, local and container verification, and git history myself.
